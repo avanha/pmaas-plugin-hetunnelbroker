@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -91,7 +92,7 @@ func (b *blockingFakeHttpClient) Post(url string, contentType string, body io.Re
 
 func TestNewWorker(t *testing.T) {
 	reqCh := make(chan common.BrokerRequest)
-	w := NewWorker(reqCh, "test_user", "test_key")
+	w := NewWorker(slog.New(slog.DiscardHandler), reqCh, "test_user", "test_key")
 
 	if w.username != "test_user" {
 		t.Errorf("expected username test_user, got %s", w.username)
@@ -109,7 +110,7 @@ func TestNewWorker(t *testing.T) {
 func TestWorker_Run_ContextCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		reqCh := make(chan common.BrokerRequest, 10)
-		w := NewWorker(reqCh, "user", "key")
+		w := NewWorker(slog.New(slog.DiscardHandler), reqCh, "user", "key")
 
 		// Create a blocking HTTP client so the first request stays in-flight
 		gate := make(chan struct{})
@@ -207,7 +208,7 @@ func TestWorker_cancelRequest(t *testing.T) {
 
 func TestWorker_processGetTunnelInfoRequest(t *testing.T) {
 	reqCh := make(chan common.BrokerRequest, 1)
-	w := NewWorker(reqCh, "test_user", "test_key")
+	w := NewWorker(slog.New(slog.DiscardHandler), reqCh, "test_user", "test_key")
 
 	// Create and inject a fake HttpClient
 	fakeClient := &fakeHttpClient{
