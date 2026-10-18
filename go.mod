@@ -3,6 +3,6 @@ module github.com/avanha/pmaas-plugin-hetunnelbroker
 go 1.27.1
 
 require (
-	github.com/avanha/pmaas-common v0.0.3
-	github.com/avanha/pmaas-spi v0.0.8
+	github.com/avanha/pmaas-common v0.0.5
+	github.com/avanha/pmaas-spi v0.0.14
 )
