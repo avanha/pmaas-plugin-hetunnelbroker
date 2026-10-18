@@ -2,6 +2,8 @@ package tunnel
 
 import (
 	"fmt"
+	"github.com/avanha/pmaas-spi/logging"
+	"log/slog"
 	"net"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 )
 
 type Tunnel struct {
+	log                            *slog.Logger
 	container                      spi.IPMAASContainer
 	requestHandlerFn               func(request common.BrokerRequest) error
 	localId                        string
@@ -33,6 +36,7 @@ func NewTunnel(
 	name string,
 	onEntityStubAvailableListeners []func(event events.TunnelEntityStubAvailableEvent)) *Tunnel {
 	tunnel := &Tunnel{
+		log:                            logging.For(container, "tunnel"),
 		container:                      container,
 		requestHandlerFn:               requestHandlerFn,
 		localId:                        localId,
@@ -70,7 +74,7 @@ func (t *Tunnel) processOnEntityStubAvailableListeners(container spi.IPMAASConta
 	err := container.EnqueueOnServerGoRoutine(invocations)
 
 	if err != nil {
-		fmt.Printf("error enqueuing TunnelEntityStubAvailableEvent listener invocations: %v\n", err)
+		t.log.Error("error enqueuing TunnelEntityStubAvailableEvent listener invocations", "error", err)
 	}
 }
 
@@ -97,7 +101,7 @@ func (t *Tunnel) Refresh() error {
 }
 
 func (t *Tunnel) UpdateClientIpV4Address(value net.IP) error {
-	fmt.Printf("Received request to update tunnel %s client IPv4 address to %s\n", t.name, value)
+	t.log.Debug("received request to update tunnel client IPv4 address", "name", t.name, "value", value)
 	resultCh := make(chan common.BrokerResult)
 	request := common.BrokerRequest{
 		RequestType: common.BrokerRequestTypeUpdateTunnelClientIpV4Address,
@@ -122,11 +126,11 @@ func (t *Tunnel) UpdateClientIpV4Address(value net.IP) error {
 
 func (t *Tunnel) processGetTunnelInfoResult(result common.BrokerResult) {
 	if result.Error == nil {
-		fmt.Printf("%T tunnel %s: %s\n", t, t.name, result.Message)
+		t.log.Debug("tunnel", "name", t.name, "message", result.Message)
 		t.updateData(&result.TunnelData)
 		t.currentData.GetSuccessCount++
 	} else {
-		fmt.Printf("%T Error retrieving tunnel %s info: %v\n", t, t.name, result.Error)
+		t.log.Error("error retrieving tunnel info", "name", t.name, "error", result.Error)
 		t.currentData.LastError = result.Error
 		t.currentData.LastErrorTime = time.Now()
 		t.currentData.GetErrorCount++
@@ -146,12 +150,12 @@ func (t *Tunnel) updateData(newData *data.TunnelData) {
 
 func (t *Tunnel) processUpdateTunnelClientIpV4AddressResult(result common.BrokerResult) {
 	if result.Error == nil {
-		fmt.Printf("Updated tunnel %s successfully: %s\n", t.name, result.Message)
+		t.log.Debug("updated tunnel successfully", "name", t.name, "message", result.Message)
 		t.updateData(&result.TunnelData)
 		t.currentData.LastModifiedTime = result.TunnelData.LastModifiedTime
 		t.currentData.UpdateSuccessCount++
 	} else {
-		fmt.Printf("Error updating tunnel %s: %v\n", t.name, result.Error)
+		t.log.Error("error updating tunnel", "name", t.name, "error", result.Error)
 		t.currentData.LastError = result.Error
 		t.currentData.LastErrorTime = time.Now()
 		t.currentData.UpdateErrorCount++
@@ -163,7 +167,7 @@ func (t *Tunnel) processUpdateTunnelClientIpV4AddressResult(result common.Broker
 // it's only called from the plugin goroutine, whether direcftly or via the PMAAS server.
 func (t *Tunnel) GetStub() entities.Tunnel {
 	if t.stub == nil {
-		t.stub = NewStub(
+		t.stub = NewStub(t.log,
 			t.pmaasEntityId,
 			&spicommon.ThreadSafeEntityWrapper[entities.Tunnel]{
 				Container: t.container,
@@ -210,6 +214,6 @@ func readAndProcessResult[T any](t *Tunnel, resultCh <-chan T, processFn func(T)
 	err := t.container.EnqueueOnPluginGoRoutine(func() { processFn(result) })
 
 	if err != nil {
-		fmt.Printf("%T Error processing %s result: %v\n", t, resultDescription, err)
+		t.log.Error("error processing result", "operation", resultDescription, "error", err)
 	}
 }

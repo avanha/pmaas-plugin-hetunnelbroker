@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 )
 
 type Worker struct {
+	log        *slog.Logger
 	httpClient spicommon.HttpClient
 	requestCh  chan common.BrokerRequest
 	username   string
@@ -25,8 +27,9 @@ type Worker struct {
 	err        atomic.Value
 }
 
-func NewWorker(requestCh chan common.BrokerRequest, username string, updateKey string) *Worker {
+func NewWorker(log *slog.Logger, requestCh chan common.BrokerRequest, username string, updateKey string) *Worker {
 	return &Worker{
+		log:        log,
 		httpClient: &spicommon.DefaultHttpClient{},
 		requestCh:  requestCh,
 		username:   username,
@@ -60,7 +63,7 @@ func (w *Worker) Run(ctx context.Context) {
 }
 
 func (w *Worker) processRequest(request *common.BrokerRequest) {
-	fmt.Printf("%T Received request, type %d\n", w, request.RequestType)
+	w.log.Debug("received request, type", "requestType", request.RequestType)
 	switch request.RequestType {
 	case common.BrokerRequestTypeGetTunnelInfo:
 		w.processGetTunnelInfoRequest(&request.GetTunnelInfoRequest, request.ResultCh)
@@ -83,7 +86,7 @@ func (w *Worker) processGetTunnelInfoRequest(
 	tunnelInfo, err := w.getTunnelInfo(req.TunnelId)
 
 	if err != nil {
-		completeRequestWithError(
+		completeRequestWithError(w.log,
 			resultCh,
 			fmt.Errorf("error to retrieving tunnel info: %w", err),
 			"Tunnel info retrieval failed")
@@ -91,6 +94,7 @@ func (w *Worker) processGetTunnelInfoRequest(
 	}
 
 	completeRequestWithSuccess(
+		w.log,
 		resultCh,
 		buildTunnelData(&tunnelInfo, time.Now()),
 		"Retrieved successfully",
@@ -109,7 +113,7 @@ func (w *Worker) processUpdateTunnelClientIpV4Address(
 		tunnelInfo, err := w.getTunnelInfo(req.TunnelId)
 
 		if err != nil {
-			completeRequestWithError(
+			completeRequestWithError(w.log,
 				resultCh,
 				fmt.Errorf("error updating tunnel client IPv4 address: %w", err),
 				"Tunnel client IPv4 address update failed")
@@ -124,6 +128,7 @@ func (w *Worker) processUpdateTunnelClientIpV4Address(
 
 	if req.NewAddress.Equal(currentClientIpV4Address) {
 		completeRequestWithSuccess(
+			w.log,
 			resultCh,
 			tunnelData,
 			"Client IPv4 address already set to requested value",
@@ -134,7 +139,7 @@ func (w *Worker) processUpdateTunnelClientIpV4Address(
 	err := w.updateTunnelClientIpV4Address(req.TunnelId, req.NewAddress)
 
 	if err != nil {
-		completeRequestWithError(
+		completeRequestWithError(w.log,
 			resultCh,
 			fmt.Errorf("error updating tunnel client IPv4 address: %w", err),
 			"Tunnel client IPv4 address update failed")
@@ -145,6 +150,7 @@ func (w *Worker) processUpdateTunnelClientIpV4Address(
 	tunnelData.LastModifiedTime = time.Now()
 
 	completeRequestWithSuccess(
+		w.log,
 		resultCh,
 		tunnelData,
 		"Client IPv4 address updated successfully",
@@ -163,7 +169,7 @@ func (w *Worker) getTunnelInfo(tunnelId string) (messages.Tunnel, error) {
 				tunnelId, err)
 	}
 
-	fmt.Printf("%T Retrieved tunnel info: %+v\n", w, tunnels)
+	w.log.Debug("retrieved tunnel info", "tunnels", tunnels)
 
 	count := len(tunnels.Tunnel)
 
@@ -172,8 +178,7 @@ func (w *Worker) getTunnelInfo(tunnelId string) (messages.Tunnel, error) {
 			fmt.Errorf("no tunnels with tid %s",
 				tunnelId)
 	} else if count > 1 {
-		fmt.Printf("%T Warning: multiple tunnels for tid %s, using first one\n",
-			w, tunnelId)
+		w.log.Warn("multiple tunnels for tid, using first one", "tunnelId", tunnelId)
 	}
 
 	return tunnels.Tunnel[0], nil
@@ -196,7 +201,7 @@ func (w *Worker) executeHttpGet(uri string, result any) error {
 	if err != nil {
 		return fmt.Errorf("http get failed: %w", err)
 	}
-	defer func() { closeResponse(response) }()
+	defer func() { closeResponse(w.log, response) }()
 
 	responseBytes, err := io.ReadAll(response.Body)
 
@@ -215,19 +220,19 @@ func (w *Worker) executeHttpGet(uri string, result any) error {
 	return nil
 }
 
-func closeResponse(response *http.Response) {
+func closeResponse(log *slog.Logger, response *http.Response) {
 	if response != nil {
 		closeErr := response.Body.Close()
 
 		if closeErr != nil {
-			fmt.Printf("Error closing response body: %s\n", closeErr)
+			log.Error("error closing response body", "error", closeErr)
 		}
 	}
 }
 
-func completeRequestWithError(resultCh chan<- common.BrokerResult, err error, logMessage string) {
+func completeRequestWithError(log *slog.Logger, resultCh chan<- common.BrokerResult, err error, logMessage string) {
 	if resultCh == nil {
-		fmt.Printf("%s: %s\n", logMessage, err)
+		log.Error(logMessage, "error", err)
 	} else {
 		resultCh <- common.BrokerResult{
 			Error: err,
@@ -237,13 +242,14 @@ func completeRequestWithError(resultCh chan<- common.BrokerResult, err error, lo
 }
 
 func completeRequestWithSuccess(
+	log *slog.Logger,
 	resultCh chan<- common.BrokerResult,
 	tunnelData data.TunnelData,
 	message string,
 	logMessage string) {
 
 	if resultCh == nil {
-		fmt.Printf("%s: %s\n", logMessage, message)
+		log.Info(logMessage, "message", message)
 	} else {
 		resultCh <- common.BrokerResult{
 			Message:    message,

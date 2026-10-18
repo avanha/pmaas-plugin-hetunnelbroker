@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"sync/atomic"
 
@@ -10,13 +11,15 @@ import (
 )
 
 type Stub struct {
+	log                    *slog.Logger
 	pmaasEntityId          string
 	closeFn                func() error
 	entityWrapperReference atomic.Pointer[spicommon.ThreadSafeEntityWrapper[entities.Tunnel]]
 }
 
-func NewStub(pmaasEntityId string, entityWrapper *spicommon.ThreadSafeEntityWrapper[entities.Tunnel]) *Stub {
+func NewStub(log *slog.Logger, pmaasEntityId string, entityWrapper *spicommon.ThreadSafeEntityWrapper[entities.Tunnel]) *Stub {
 	stub := &Stub{
+		log:           log,
 		pmaasEntityId: pmaasEntityId,
 	}
 
@@ -44,7 +47,7 @@ func (s *Stub) Close() {
 	err := closeFn()
 
 	if err != nil {
-		fmt.Printf("Failed to close Stub %s: %v", s.Name(), err)
+		s.log.Error("failed to close Stub", "name", s.Name(), "error", err)
 	}
 }
 

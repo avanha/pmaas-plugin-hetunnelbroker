@@ -3,6 +3,8 @@ package hetunnelbroker
 import (
 	"context"
 	"fmt"
+	"github.com/avanha/pmaas-spi/logging"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 )
 
 type plugin struct {
+	log                  *slog.Logger
 	pluginConfig         config.PluginConfig
 	container            spi.IPMAASContainer
 	entityCounter        int
@@ -57,6 +60,7 @@ func (p *plugin) ShortName() string {
 
 func (p *plugin) Init(container spi.IPMAASContainer) {
 	p.container = container
+	p.log = logging.For(container)
 	p.processConfig()
 	p.httpHandler.Init(container, &entityStoreAdapter{parent: p})
 	p.requestQueue = queue.NewRequestQueue(p.requestCh)
@@ -67,7 +71,7 @@ func (p *plugin) Init(container spi.IPMAASContainer) {
 		isFailedResult,
 		canRetryRequest,
 		p.requestQueue)
-	p.worker = worker.NewWorker(p.requestCh, p.pluginConfig.Username, p.pluginConfig.UpdateKey)
+	p.worker = worker.NewWorker(logging.For(container, "worker"), p.requestCh, p.pluginConfig.Username, p.pluginConfig.UpdateKey)
 }
 
 func getResultChannel(request *common.BrokerRequest) chan common.BrokerResult {
@@ -109,14 +113,14 @@ func (p *plugin) Start() {
 }
 
 func (p *plugin) Stop() chan func() {
-	fmt.Printf("%T Stopping...\n", p)
+	p.log.Info("stopping")
 	p.running = false
 	p.requestRetryingQueue.Stop()
 	p.requestQueue.Stop()
 	p.cancelFn()
 	callbackCh := make(chan func())
 	go func() {
-		fmt.Printf("%T Waiting for workers to finish...\n", p)
+		p.log.Debug("waiting for workers to finish")
 		p.workersWg.Wait()
 		callbackCh <- func() { p.onWorkersStopped(callbackCh) }
 	}()
@@ -125,7 +129,7 @@ func (p *plugin) Stop() chan func() {
 }
 
 func (p *plugin) onWorkersStopped(callbackCh chan func()) {
-	fmt.Printf("%T Workers stopped, deregistering entities...\n", p)
+	p.log.Debug("workers stopped, deregistering entities")
 	p.deregisterEntities()
 	close(callbackCh)
 }
@@ -165,7 +169,7 @@ func (p *plugin) registerEntities() {
 			tunnelStubFactoryFn)
 
 		if err != nil {
-			fmt.Printf("%T Error registering %s: %s\n", p, instance.LocalId(), err)
+			p.log.Error("error registering", "localId", instance.LocalId(), "error", err)
 			continue
 		}
 
@@ -181,7 +185,7 @@ func (p *plugin) deregisterEntities() {
 		if err == nil {
 			instance.ClearPmaasEntityId()
 		} else {
-			fmt.Printf("%TError deregistering %s: %s\n", p, instance.LocalId(), err)
+			p.log.Error("error deregistering", "localId", instance.LocalId(), "error", err)
 		}
 
 		instance.CloseStubIfPresent()
@@ -221,12 +225,12 @@ func (p *plugin) enqueueRefresh() {
 		refreshError := p.refresh()
 
 		if refreshError != nil {
-			fmt.Printf("%T: Error enqueueing refresh: %v\n", p, refreshError)
+			p.log.Error("error enqueueing refresh", "error", refreshError)
 		}
 	})
 
 	if err != nil {
-		fmt.Printf("%T: Unable to enque refresh: %v\n", p, err)
+		p.log.Error("unable to enqueue refresh", "error", err)
 	}
 }
 
