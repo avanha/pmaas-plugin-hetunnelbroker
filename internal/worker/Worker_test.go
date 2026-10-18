@@ -188,7 +188,7 @@ func TestWorker_Run_ContextCancellation(t *testing.T) {
 }
 
 func TestWorker_cancelRequest(t *testing.T) {
-	w := NewWorker(nil, "", "")
+	w := NewWorker(slog.New(slog.DiscardHandler), nil, "", "")
 	resultCh := make(chan common.BrokerResult, 1)
 	req := common.BrokerRequest{
 		ResultCh: resultCh,
