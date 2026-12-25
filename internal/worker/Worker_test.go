@@ -178,8 +178,8 @@ func TestWorker_Run_ContextCancellation(t *testing.T) {
 		// The second request should have been canceled during the drain
 		select {
 		case res := <-resultCh2:
-			if res.Error == nil || res.Error.Error() != "request cancelled" {
-				t.Errorf("expected request cancelled error, got %v", res.Error)
+			if res.Error == nil || res.Error.Error() != "request canceled" {
+				t.Errorf("expected request canceled error, got %v", res.Error)
 			}
 		default:
 			t.Error("expected a result on the second result channel")
@@ -198,8 +198,8 @@ func TestWorker_cancelRequest(t *testing.T) {
 
 	select {
 	case res := <-resultCh:
-		if res.Error == nil || res.Error.Error() != "request cancelled" {
-			t.Errorf("expected request cancelled error, got %v", res.Error)
+		if res.Error == nil || res.Error.Error() != "request canceled" {
+			t.Errorf("expected request canceled error, got %v", res.Error)
 		}
 	default:
 		t.Error("expected a result on the result channel")

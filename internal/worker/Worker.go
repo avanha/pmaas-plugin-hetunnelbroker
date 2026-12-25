@@ -76,7 +76,7 @@ func (w *Worker) processRequest(request *common.BrokerRequest) {
 func (w *Worker) cancelRequest(request *common.BrokerRequest) {
 	if request.ResultCh != nil {
 		request.ResultCh <- common.BrokerResult{
-			Error: errors.New("request cancelled"),
+			Error: errors.New("request canceled"),
 		}
 	}
 }
